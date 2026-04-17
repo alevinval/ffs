@@ -13,6 +13,18 @@ pub fn validate(path: &str) -> Result<(), Error> {
     validate(tail(path))
 }
 
+/// Validates a single file name (not a path): it must be non-empty,
+/// free of separators and within the maximum component length.
+pub fn validate_name(name: &str) -> Result<(), Error> {
+    if name.is_empty() || name.contains(SEPARATOR) {
+        return Err(Error::InvalidName);
+    }
+    if name.len() >= constants::NAME_LEN {
+        return Err(Error::NameTooLong);
+    }
+    Ok(())
+}
+
 pub fn dirname(path: &str) -> &str {
     norm(path).rsplit_once(SEPARATOR).map(|(dirname, _)| dirname).unwrap_or_default()
 }
@@ -49,6 +61,18 @@ mod tests {
 
         input += "a".repeat(constants::NAME_LEN).as_str();
         assert_eq!(Error::NameTooLong, validate(&input).unwrap_err());
+    }
+
+    #[test]
+    fn test_validate_name() {
+        assert_eq!(Ok(()), validate_name("file.txt"));
+
+        assert_eq!(Err(Error::InvalidName), validate_name(""));
+        assert_eq!(Err(Error::InvalidName), validate_name("a/b"));
+        assert_eq!(Err(Error::InvalidName), validate_name("a/"));
+
+        assert_eq!(Err(Error::NameTooLong), validate_name(&"b".repeat(constants::NAME_LEN)));
+        assert_eq!(Ok(()), validate_name(&"b".repeat(constants::NAME_LEN - 1)));
     }
 
     #[test]

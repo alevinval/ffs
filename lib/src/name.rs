@@ -25,6 +25,12 @@ impl Name {
         Self { buf: [0u8; Self::LEN], len: 0 }
     }
 
+    /// Returns true if this name is empty.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     /// Creates a new [`FileName`] from a string slice.
     ///
     /// # Errors

@@ -10,6 +10,8 @@ pub enum Error {
     FileAlreadyExists,
     /// The name exceeds the maximum allowed length.
     NameTooLong,
+    /// The name contains invalid characters.
+    InvalidName,
     /// The file does not exist.
     FileNotFound,
     /// The file is too large to be stored.
