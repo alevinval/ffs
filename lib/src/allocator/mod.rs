@@ -21,12 +21,6 @@ impl Allocator {
         Self { layout: bitmap_layout, upper_bound: data.entries_count(), last_accessed: 0 }
     }
 
-    /// Convenience constructor for the case where addresses are allocated directly from
-    /// `layout` itself.
-    pub const fn from_layout(layout: DeviceLayout) -> Self {
-        Self::for_data(layout, layout)
-    }
-
     /// Counts the number of free addresses, counts each bitmap of the layout.
     pub fn count_free_addresses<D: BlockDevice>(&self, device: &mut D) -> Result<usize, Error> {
         let mut total = 0;
