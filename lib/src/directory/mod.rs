@@ -190,8 +190,8 @@ mod tests {
             512,
             TREE_LAYOUT.size_in_bytes() + FILE_BITMAP_LAYOUT.size_in_bytes(),
         );
-        let mut tree_allocator = Allocator::for_data(TREE_LAYOUT, TREE_LAYOUT);
-        let file_allocator = Allocator::for_data(FILE_BITMAP_LAYOUT, FILE_BITMAP_LAYOUT);
+        let mut tree_allocator = Allocator::new(TREE_LAYOUT, TREE_LAYOUT);
+        let file_allocator = Allocator::new(FILE_BITMAP_LAYOUT, FILE_BITMAP_LAYOUT);
         format(&mut device, &mut tree_allocator).expect("failed to format device");
         (device, tree_allocator, file_allocator)
     }

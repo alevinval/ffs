@@ -17,7 +17,7 @@ pub struct Allocator {
 impl Allocator {
     /// Creates an allocator for `data`'s entries, whose free status is tracked by
     /// `bitmap_layout`'s bitmaps.
-    pub const fn for_data(data: DeviceLayout, bitmap_layout: DeviceLayout) -> Self {
+    pub const fn new(data: DeviceLayout, bitmap_layout: DeviceLayout) -> Self {
         Self { layout: bitmap_layout, upper_bound: data.entries_count(), last_accessed: 0 }
     }
 
@@ -204,7 +204,7 @@ mod tests {
 
     fn get_sut() -> (MemoryDevice, Allocator) {
         let device = MemoryDevice::fit(TEST_LAYOUT.sector_count());
-        let sut = Allocator::for_data(DeviceLayout::new(0, TEST_UPPER_BOUND), TEST_LAYOUT);
+        let sut = Allocator::new(DeviceLayout::new(0, TEST_UPPER_BOUND), TEST_LAYOUT);
         (device, sut)
     }
 
@@ -285,7 +285,7 @@ mod tests {
         let mut device = MemoryDevice::fit(TEST_LAYOUT.sector_count());
         // The layout covers 2 * SLOTS addresses, but the allocator must never hand out
         // addresses beyond the upper bound.
-        let mut sut = Allocator::for_data(DeviceLayout::new(0, 5), TEST_LAYOUT);
+        let mut sut = Allocator::new(DeviceLayout::new(0, 5), TEST_LAYOUT);
 
         assert_eq!(Ok(5), sut.count_free_addresses(&mut device));
         for expected in 0..5 {
