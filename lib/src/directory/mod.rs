@@ -172,7 +172,7 @@ mod tests {
     pub(super) fn setup_tree() -> (MemoryDevice, Allocator) {
         let mut device =
             MemoryDevice::new(512, TREE_LAYOUT.size_in_bytes() + TREE_BITMAP.size_in_bytes());
-        let mut allocator = Allocator::new(TREE_LAYOUT);
+        let mut allocator = Allocator::from_layout(TREE_LAYOUT);
         format(&mut device, &mut allocator).expect("failed to format device");
         (device, allocator)
     }

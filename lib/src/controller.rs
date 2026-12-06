@@ -31,8 +31,8 @@ where
         if meta != Meta::new() {
             return Err(Error::UnsupportedDevice);
         }
-        let data_allocator = Allocator::new(DeviceLayout::DATA_BITMAP);
-        let tree_allocator = Allocator::new(DeviceLayout::TREE_BITMAP);
+        let data_allocator = Allocator::for_data(DeviceLayout::DATA, DeviceLayout::DATA_BITMAP);
+        let tree_allocator = Allocator::for_data(DeviceLayout::TREE, DeviceLayout::TREE_BITMAP);
         Ok(Self { device, data_allocator, tree_allocator })
     }
 
@@ -42,7 +42,10 @@ where
 
     pub fn format(device: &mut D) -> Result<(), Error> {
         storage::store(device, 0, &Meta::new())?;
-        directory::format(device, &mut Allocator::new(DeviceLayout::TREE_BITMAP))?;
+        directory::format(
+            device,
+            &mut Allocator::for_data(DeviceLayout::TREE, DeviceLayout::TREE_BITMAP),
+        )?;
         Ok(())
     }
 

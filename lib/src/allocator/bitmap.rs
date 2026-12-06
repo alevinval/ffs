@@ -33,29 +33,42 @@ impl Bitmap {
         Self { block: Block::new(), last_free_pos: 0 }
     }
 
-    /// Counts number of free addresses.
-    pub fn count_free_addresses(&self) -> usize {
+    /// Counts free addresses below `limit`.
+    pub fn count_free_below(&self, limit: Addr) -> usize {
         let mut n = 0;
-        for octet in self.block.iter() {
-            n += u8::count_zeros(*octet);
+        for (pos, octet) in self.block.iter().enumerate() {
+            let start = pos as Addr * 8;
+            if start >= limit {
+                break;
+            }
+            let width = (limit - start).min(u8::BITS);
+            let mask = (1u32 << width) - 1;
+            n += u8::count_zeros(*octet | !mask as u8);
         }
         n as usize
     }
 
-    /// Takes the first available address.
+    /// Takes the first available address below `limit`.
     ///
-    /// This method relies on [`Self::last_free_pos`] heuristic to skip regions of the block
+    /// Relies on the [`Self::last_free_pos`] heuristic to skip regions of the block
     /// without free addresses available.
     ///
-    /// Returns `Some(Addr)` if successful, or `None` if no free blocks remain.
-    pub fn take(&mut self) -> Option<Addr> {
+    /// Returns `Some(Addr)` if successful, or `None` if no free addresses remain below `limit`.
+    pub fn take_below(&mut self, limit: Addr) -> Option<Addr> {
         for (pos, byte) in self.block.iter_mut().skip(self.last_free_pos).enumerate() {
+            let global = self.last_free_pos + pos;
             let taken_bits = u8::trailing_ones(*byte);
-            if taken_bits < u8::BITS {
-                *byte |= 1 << taken_bits;
-                self.last_free_pos += pos;
-                return Some((8 * self.last_free_pos as Addr) + taken_bits as Addr);
+            if taken_bits == u8::BITS {
+                continue;
             }
+            let addr = 8 * global as Addr + taken_bits as Addr;
+            if addr >= limit {
+                // The first free bit is at or beyond the limit, so none remain below it.
+                return None;
+            }
+            *byte |= 1 << taken_bits;
+            self.last_free_pos = global;
+            return Some(addr);
         }
         None
     }
@@ -113,10 +126,13 @@ mod tests {
 
     use super::*;
 
+    /// All addresses tracked by a [`Bitmap`].
+    const ALL: Addr = Bitmap::SLOTS as Addr;
+
     fn take_nth_blocks(sut: &mut Bitmap, n: usize) -> Option<Addr> {
         let mut last = None;
         for _ in 0..n {
-            last = sut.take();
+            last = sut.take_below(ALL);
         }
         last
     }
@@ -133,33 +149,47 @@ mod tests {
     #[test]
     fn test_count_free_addresses() {
         let sut = Bitmap::new();
-        assert_eq!(4096, sut.count_free_addresses());
+        assert_eq!(4096, sut.count_free_below(ALL));
     }
 
     #[test]
-    fn test_take() {
+    fn test_take_below() {
         let mut sut = Bitmap::new();
-        assert_eq!(Some(0), sut.take());
-        assert_eq!(Some(1), sut.take());
-        assert_eq!(Some(2), sut.take());
+        assert_eq!(Some(0), sut.take_below(ALL));
+        assert_eq!(Some(1), sut.take_below(ALL));
+        assert_eq!(Some(2), sut.take_below(ALL));
         assert_eq!(Some(4095), take_nth_blocks(&mut sut, 4093));
-        assert_eq!(0, sut.count_free_addresses());
+        assert_eq!(0, sut.count_free_below(ALL));
     }
 
     #[test]
     fn test_take_then_release() {
         let mut sut = Bitmap::new();
         assert_eq!(Some(4095), take_nth_blocks(&mut sut, 4096));
-        assert_eq!(0, sut.count_free_addresses());
+        assert_eq!(0, sut.count_free_below(ALL));
 
         sut.release(512);
         sut.release(600);
         sut.release(700);
 
-        assert_eq!(3, sut.count_free_addresses());
-        assert_eq!(Some(512), sut.take());
+        assert_eq!(3, sut.count_free_below(ALL));
+        assert_eq!(Some(512), sut.take_below(ALL));
 
-        assert_eq!(2, sut.count_free_addresses());
-        assert_eq!(Some(600), sut.take());
+        assert_eq!(2, sut.count_free_below(ALL));
+        assert_eq!(Some(600), sut.take_below(ALL));
+    }
+
+    #[test]
+    fn test_take_with_limit() {
+        let mut sut = Bitmap::new();
+        // Addresses are handed out in order until the limit is reached.
+        for expected in 0..9 {
+            assert_eq!(Some(expected), sut.take_below(9));
+        }
+        assert_eq!(None, sut.take_below(9));
+
+        // A larger limit can still serve addresses beyond the previous one.
+        assert_eq!(Some(9), sut.take_below(ALL));
+        assert_eq!(4086, sut.count_free_below(ALL));
     }
 }

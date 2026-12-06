@@ -1,6 +1,6 @@
 use core::fmt;
 
-use crate::io;
+use crate::{Addr, io};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -22,6 +22,8 @@ pub enum Error {
     DirectoryFull,
     /// The file system is full and cannot accommodate more files.
     StorageFull,
+    /// The provided address is outside the valid range `[0, bound)`.
+    AddressOutOfRange { addr: Addr, bound: Addr },
     /// The device is not formatted correctly.
     UnsupportedDevice,
     /// Unexpected

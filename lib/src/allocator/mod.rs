@@ -9,22 +9,32 @@ mod bitmap;
 #[derive(Debug)]
 pub struct Allocator {
     layout: DeviceLayout,
+    /// Exclusive upper bound of allocatable addresses; the layout's bitmaps may cover more.
+    upper_bound: Addr,
     last_accessed: Addr,
 }
 
 impl Allocator {
-    pub const fn new(layout: DeviceLayout) -> Self {
-        Self { layout, last_accessed: 0 }
+    /// Creates an allocator for `data`'s entries, whose free status is tracked by
+    /// `bitmap_layout`'s bitmaps.
+    pub const fn for_data(data: DeviceLayout, bitmap_layout: DeviceLayout) -> Self {
+        Self { layout: bitmap_layout, upper_bound: data.entries_count(), last_accessed: 0 }
+    }
+
+    /// Convenience constructor for the case where addresses are allocated directly from
+    /// `layout` itself.
+    pub const fn from_layout(layout: DeviceLayout) -> Self {
+        Self::for_data(layout, layout)
     }
 
     /// Counts the number of free addresses, counts each bitmap of the layout.
     pub fn count_free_addresses<D: BlockDevice>(&self, device: &mut D) -> Result<usize, Error> {
         let mut total = 0;
         let mut block = Block::new();
-        for sector in self.layout.iter_sectors() {
+        for (idx, sector) in self.layout.iter() {
             device.read(sector, &mut block)?;
             let bitmap = Bitmap::deserialize(&mut block.reader())?;
-            total += bitmap.count_free_addresses();
+            total += bitmap.count_free_below(self.limit_for(idx));
         }
         Ok(total)
     }
@@ -79,10 +89,15 @@ impl Allocator {
         let mut block = Block::new();
 
         for (addr, sector) in self.layout.circular_iter(self.last_accessed) {
+            let limit = self.limit_for(addr);
+            if limit == 0 {
+                // The bitmap lies entirely beyond the upper bound.
+                continue;
+            }
             device.read(sector, &mut block)?;
             let mut bitmap = Bitmap::deserialize(&mut block.reader())?;
 
-            if let Some(bitmap_addr) = bitmap.take() {
+            if let Some(bitmap_addr) = bitmap.take_below(limit) {
                 bitmap.serialize(&mut block.writer())?;
                 device.write(sector, &block)?;
                 self.last_accessed = addr;
@@ -101,6 +116,9 @@ impl Allocator {
     /// - Safe to call multiple times on the same address, though redundant calls may have no effect.
     /// - May adjust `self.last_accessed` to improve future allocation locality.
     pub fn release<D: BlockDevice>(&mut self, device: &mut D, addr: Addr) -> Result<(), Error> {
+        if addr >= self.upper_bound {
+            return Err(Error::AddressOutOfRange { addr, bound: self.upper_bound });
+        }
         let bitmap_addr = to_bitmap_addr(addr);
         let bitmap_sector = self.layout.nth(bitmap_addr);
         let bitmap_offset = to_bitmap_offset(addr);
@@ -117,6 +135,12 @@ impl Allocator {
             self.last_accessed = bitmap_addr;
         }
         Ok(())
+    }
+
+    /// The address limit for the bitmap at `bitmap_idx`. Only the last bitmap can be
+    /// partially covered by the upper bound.
+    const fn limit_for(&self, bitmap_idx: Addr) -> Addr {
+        self.upper_bound.saturating_sub(bitmap_idx * Bitmap::SLOTS as Addr)
     }
 }
 
@@ -181,10 +205,12 @@ mod tests {
     use super::*;
 
     const TEST_LAYOUT: DeviceLayout = DeviceLayout::new(0, 2);
+    /// The full address space tracked by [`TEST_LAYOUT`]'s bitmaps.
+    const TEST_UPPER_BOUND: Addr = TEST_LAYOUT.entries_count() * Bitmap::SLOTS as Addr;
 
     fn get_sut() -> (MemoryDevice, Allocator) {
         let device = MemoryDevice::fit(TEST_LAYOUT.sector_count());
-        let sut = Allocator::new(TEST_LAYOUT);
+        let sut = Allocator::for_data(DeviceLayout::new(0, TEST_UPPER_BOUND), TEST_LAYOUT);
         (device, sut)
     }
 
@@ -258,6 +284,31 @@ mod tests {
         assert_eq!(Ok(8), sut.count_free_addresses(&mut device));
         assert_eq!(Err(Error::StorageFull), sut.allocate_n(&mut device, &mut addrs, 10));
         assert_eq!(Ok(8), sut.count_free_addresses(&mut device));
+    }
+
+    #[test]
+    fn allocate_respects_upper_bound() {
+        let mut device = MemoryDevice::fit(TEST_LAYOUT.sector_count());
+        // The layout covers 2 * SLOTS addresses, but the allocator must never hand out
+        // addresses beyond the upper bound.
+        let mut sut = Allocator::for_data(DeviceLayout::new(0, 5), TEST_LAYOUT);
+
+        assert_eq!(Ok(5), sut.count_free_addresses(&mut device));
+        for expected in 0..5 {
+            assert_eq!(Ok(expected), sut.allocate(&mut device));
+        }
+        assert_eq!(Err(Error::StorageFull), sut.allocate(&mut device));
+        assert_eq!(Ok(0), sut.count_free_addresses(&mut device));
+    }
+
+    #[test]
+    fn release_out_of_bound() {
+        let (mut device, mut sut) = get_sut();
+
+        assert_eq!(
+            Err(Error::AddressOutOfRange { addr: TEST_UPPER_BOUND, bound: TEST_UPPER_BOUND }),
+            sut.release(&mut device, TEST_UPPER_BOUND)
+        );
     }
 
     #[test]
