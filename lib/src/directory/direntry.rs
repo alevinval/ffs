@@ -35,8 +35,10 @@ impl DirEntry {
         self.addr
     }
 
+    /// Returns true if this entry holds a name (i.e. the slot is in use).
+    #[must_use]
     pub const fn is_set(&self) -> bool {
-        self.addr != 0
+        !self.name.is_empty()
     }
 }
 

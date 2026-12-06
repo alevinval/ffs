@@ -3,7 +3,7 @@ use crate::{Addr, FixedLen, allocator::Bitmap, block::Block, constants, director
 const N_TREE: usize = 100;
 const N_FILE: usize = N_TREE * TreeNode::LEN;
 const N_DATA: usize = constants::NODE_DATA_BLOCKS_LEN * N_FILE;
-const N_FREE: usize = N_DATA / Bitmap::SLOTS;
+const N_FREE: usize = N_DATA.div_ceil(Bitmap::SLOTS);
 
 #[derive(Debug, Clone, Copy)]
 pub struct DeviceLayout {
@@ -15,7 +15,8 @@ pub struct DeviceLayout {
 impl DeviceLayout {
     pub const META: Self = Self::new(0, 1);
     pub const TREE_BITMAP: Self = next(Self::META, 1, 1);
-    pub const DATA_BITMAP: Self = next(Self::TREE_BITMAP, N_FREE, 1);
+    pub const FILE_BITMAP: Self = next(Self::TREE_BITMAP, 1, 1);
+    pub const DATA_BITMAP: Self = next(Self::FILE_BITMAP, N_FREE, 1);
     pub const TREE: Self = next(Self::DATA_BITMAP, N_TREE, TreeNode::BLOCKS_LEN);
     pub const FILE: Self = next(Self::TREE, N_FILE, 1);
     pub const NODE: Self = next(Self::FILE, N_FILE, 1);
@@ -27,6 +28,10 @@ impl DeviceLayout {
 
     pub const fn begin(self) -> Addr {
         self.begin
+    }
+
+    pub const fn end(self) -> Addr {
+        self.end
     }
 
     pub const fn new_with_size(begin: Addr, capacity: Addr, blocks_per_entry: Addr) -> Self {
@@ -73,6 +78,10 @@ const fn next(prev: DeviceLayout, capacity: usize, entry_size: usize) -> DeviceL
     DeviceLayout::new_with_size(prev.end, capacity as Addr, entry_size as Addr)
 }
 
+// A file's DirEntry holds a metadata slot: the same logical address selects both the
+// FILE record and its NODE counterpart, so both regions must have equal capacity.
+const _: () = assert!(DeviceLayout::FILE.entries_count() == DeviceLayout::NODE.entries_count());
+
 #[cfg(feature = "std")]
 pub fn print() {
     use std::println;
@@ -82,6 +91,11 @@ pub fn print() {
         "  TreeBitmap: {:?} ({} bytes)",
         DeviceLayout::TREE_BITMAP,
         DeviceLayout::TREE_BITMAP.size_in_bytes()
+    );
+    println!(
+        "  FileBitmap: {:?} ({} bytes)",
+        DeviceLayout::FILE_BITMAP,
+        DeviceLayout::FILE_BITMAP.size_in_bytes()
     );
     println!(
         "  DataBitmap: {:?} ({} bytes)",
@@ -107,7 +121,8 @@ mod tests {
     #[test]
     fn layout_ranges_are_continuous() {
         assert_continuous_layout_range(DeviceLayout::META, DeviceLayout::TREE_BITMAP);
-        assert_continuous_layout_range(DeviceLayout::TREE_BITMAP, DeviceLayout::DATA_BITMAP);
+        assert_continuous_layout_range(DeviceLayout::TREE_BITMAP, DeviceLayout::FILE_BITMAP);
+        assert_continuous_layout_range(DeviceLayout::FILE_BITMAP, DeviceLayout::DATA_BITMAP);
         assert_continuous_layout_range(DeviceLayout::DATA_BITMAP, DeviceLayout::TREE);
         assert_continuous_layout_range(DeviceLayout::TREE, DeviceLayout::FILE);
         assert_continuous_layout_range(DeviceLayout::FILE, DeviceLayout::NODE);

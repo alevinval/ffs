@@ -27,22 +27,31 @@ where
 
 pub fn insert_file<D>(
     device: &mut D,
-    allocator: &mut Allocator,
+    tree_allocator: &mut Allocator,
+    file_allocator: &mut Allocator,
     file_path: &str,
 ) -> Result<DirEntry, Error>
 where
     D: BlockDevice,
 {
-    insert_file_at(device, allocator, file_path, 0)
+    insert_file_at(device, tree_allocator, file_allocator, file_path, 0)
 }
 
-pub fn remove_file<D>(device: &mut D, file_path: &str) -> Result<(), Error>
+pub fn remove_file<D>(
+    device: &mut D,
+    file_allocator: &mut Allocator,
+    file_path: &str,
+) -> Result<(), Error>
 where
     D: BlockDevice,
 {
     find_and_then(device, file_path, 0, |device, addr, parent, pos| {
+        let entry = parent.get(pos).clone();
         *parent.get_mut(pos) = DirEntry::empty();
         storage::store(device, addr, parent)?;
+        if !entry.is_dir() {
+            file_allocator.release(device, entry.addr())?;
+        }
         Ok(())
     })
 }
@@ -98,7 +107,8 @@ where
 
 fn insert_file_at<D>(
     device: &mut D,
-    allocator: &mut Allocator,
+    tree_allocator: &mut Allocator,
+    file_allocator: &mut Allocator,
     file_path: &str,
     addr: Addr,
 ) -> Result<DirEntry, Error>
@@ -111,21 +121,27 @@ where
             return Err(Error::FileAlreadyExists);
         }
 
-        let entry = current.insert(file_path, addr, DirEntryKind::File);
+        // Files occupy a DirEntry slot but no tree block; the entry points at a metadata slot.
+        current.find_unset().ok_or(Error::StorageFull)?;
+        let slot = file_allocator.allocate(device)?;
+        let entry = current.insert(file_path, slot, DirEntryKind::File)?;
         storage::store(device, addr, &current)?;
-        return entry;
+        return Ok(entry);
     }
 
     let next_path = paths::tail(file_path);
     let first_component = paths::first_component(file_path);
     if let Some(entry) = current.find(first_component) {
-        return insert_file_at(device, allocator, next_path, entry.addr());
+        if !entry.is_dir() {
+            return Err(Error::FileNotFound);
+        }
+        return insert_file_at(device, tree_allocator, file_allocator, next_path, entry.addr());
     }
 
     // If we reach here, it means we need to create a new directory entry for the first component.
     // First check if the current node can fit another child directory.
     current.find_unset().ok_or(Error::StorageFull)?;
-    let next_addr = allocator.allocate(device)?;
+    let next_addr = tree_allocator.allocate(device)?;
     current.insert(first_component, next_addr, DirEntryKind::Dir)?;
 
     let entry = if paths::dirname(paths::tail(file_path)).is_empty() {
@@ -135,7 +151,7 @@ where
     };
     storage::store(device, next_addr, &entry)?;
     storage::store(device, addr, &current)?;
-    insert_file_at(device, allocator, next_path, next_addr)
+    insert_file_at(device, tree_allocator, file_allocator, next_path, next_addr)
 }
 
 fn find_and_then<F, R, D>(
@@ -166,15 +182,18 @@ mod tests {
     use crate::{device_layout::DeviceLayout, testutils::MemoryDevice};
     use std::println;
 
-    const TREE_BITMAP: DeviceLayout = DeviceLayout::new(0, 1);
     const TREE_LAYOUT: DeviceLayout = DeviceLayout::new_with_size(0, 10, TreeNode::LEN as u32);
+    const FILE_BITMAP_LAYOUT: DeviceLayout = DeviceLayout::new_with_size(TREE_LAYOUT.end(), 10, 1);
 
-    pub(super) fn setup_tree() -> (MemoryDevice, Allocator) {
-        let mut device =
-            MemoryDevice::new(512, TREE_LAYOUT.size_in_bytes() + TREE_BITMAP.size_in_bytes());
-        let mut allocator = Allocator::from_layout(TREE_LAYOUT);
-        format(&mut device, &mut allocator).expect("failed to format device");
-        (device, allocator)
+    pub(super) fn setup_tree() -> (MemoryDevice, Allocator, Allocator) {
+        let mut device = MemoryDevice::new(
+            512,
+            TREE_LAYOUT.size_in_bytes() + FILE_BITMAP_LAYOUT.size_in_bytes(),
+        );
+        let mut tree_allocator = Allocator::from_layout(TREE_LAYOUT);
+        let file_allocator = Allocator::from_layout(FILE_BITMAP_LAYOUT);
+        format(&mut device, &mut tree_allocator).expect("failed to format device");
+        (device, tree_allocator, file_allocator)
     }
 
     fn find_entry_addr<D: BlockDevice>(
@@ -189,13 +208,13 @@ mod tests {
 
     #[test]
     fn test_find_addr_for_path_root() {
-        let (mut device, _) = setup_tree();
+        let (mut device, _, _) = setup_tree();
         assert_eq!(Ok(0), find_entry_addr(&mut device, "", 0));
     }
 
     #[test]
     fn test_find_addr_for_path_missing() {
-        let (mut device, _) = setup_tree();
+        let (mut device, _, _) = setup_tree();
         assert_eq!(
             Err(Error::FileNotFound),
             find_entry_addr(&mut device, "missing/path/file.txt", 0)
@@ -204,28 +223,49 @@ mod tests {
 
     #[test]
     fn test_find_addr_for_path_found() {
-        let (mut device, mut allocator) = setup_tree();
-        insert_file(&mut device, &mut allocator, "some/path/file.txt").expect("cannot insert file");
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
+        insert_file(&mut device, &mut tree_allocator, &mut file_allocator, "some/path/file.txt")
+            .expect("cannot insert file");
         assert_eq!(Ok(0), find_entry_addr(&mut device, "", 0));
         assert_eq!(Ok(1), find_entry_addr(&mut device, "some", 0));
         assert_eq!(Ok(2), find_entry_addr(&mut device, "some/path", 0));
-        assert_eq!(Ok(2), find_entry_addr(&mut device, "some/path/file.txt", 0));
+        // Files point at metadata slots, allocated independently of tree addresses.
+        assert_eq!(Ok(0), find_entry_addr(&mut device, "some/path/file.txt", 0));
+    }
+
+    #[test]
+    fn test_remove_file_releases_slot() {
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
+        insert_file(&mut device, &mut tree_allocator, &mut file_allocator, "dir/file.txt")
+            .expect("cannot insert file");
+        remove_file(&mut device, &mut file_allocator, "dir/file.txt").expect("cannot remove file");
+
+        // The released slot is handed out again by the next insertion.
+        insert_file(&mut device, &mut tree_allocator, &mut file_allocator, "dir/other.txt")
+            .expect("cannot insert file");
+        assert_eq!(Ok(0), find_entry_addr(&mut device, "dir/other.txt", 0));
     }
 
     #[test]
     fn multiple_tree_ops() {
-        let (mut device, mut allocator) = setup_tree();
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
         println!("tree before insertion:");
         printer::print(&mut device, "", 0).unwrap();
         assert_eq!(0, count_dirs(&mut device).unwrap());
 
-        let _ = insert_file(&mut device, &mut allocator, "dir/second/third/file.txt").unwrap();
+        let _ = insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir/second/third/file.txt",
+        )
+        .unwrap();
         println!("tree after insertion:");
         printer::print(&mut device, "", 0).unwrap();
         assert_eq!(3, count_dirs(&mut device).unwrap());
 
         let _ = get_file(&mut device, "dir/second/third/file.txt").unwrap();
-        remove_file(&mut device, "/dir/second/third/file.txt").unwrap();
+        remove_file(&mut device, &mut file_allocator, "/dir/second/third/file.txt").unwrap();
         println!("tree after removal:");
         printer::print(&mut device, "", 0).unwrap();
 
@@ -234,7 +274,7 @@ mod tests {
             get_file(&mut device, "/dir/second/third/file.txt").unwrap_err()
         );
 
-        assert_eq!(Ok(false), prune(&mut device, &mut allocator, 0));
+        assert_eq!(Ok(false), prune(&mut device, &mut tree_allocator, 0));
         println!("tree after prune:");
         printer::print(&mut device, "", 0).unwrap();
         assert_eq!(0, count_dirs(&mut device).unwrap());

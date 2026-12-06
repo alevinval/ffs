@@ -10,8 +10,8 @@ fn given_open_when_file_exists_then_opens() {
         let _file_handle = ctrl.open("some/file.txt").expect("must open");
     });
 
-    assert_eq!(10, device.reads_count);
-    assert_eq!(17, device.writes_count);
+    assert_eq!(11, device.reads_count);
+    assert_eq!(18, device.writes_count);
 }
 
 #[test]
@@ -25,6 +25,6 @@ fn given_open_when_readall_then_reads_contents() {
         assert_eq!([123; 256], &buf[..256]);
     });
 
-    assert_eq!(24, device.reads_count);
-    assert_eq!(26, device.writes_count);
+    assert_eq!(25, device.reads_count);
+    assert_eq!(27, device.writes_count);
 }

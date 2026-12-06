@@ -19,6 +19,7 @@ pub struct Controller<D> {
     device: BlockCache<D>,
     data_allocator: Allocator,
     tree_allocator: Allocator,
+    file_allocator: Allocator,
 }
 
 impl<D> Controller<D>
@@ -33,7 +34,8 @@ where
         }
         let data_allocator = Allocator::for_data(DeviceLayout::DATA, DeviceLayout::DATA_BITMAP);
         let tree_allocator = Allocator::for_data(DeviceLayout::TREE, DeviceLayout::TREE_BITMAP);
-        Ok(Self { device, data_allocator, tree_allocator })
+        let file_allocator = Allocator::for_data(DeviceLayout::FILE, DeviceLayout::FILE_BITMAP);
+        Ok(Self { device, data_allocator, tree_allocator, file_allocator })
     }
 
     pub fn unmount(self) -> D {
@@ -60,7 +62,12 @@ where
             return Err(Error::FileTooLarge);
         }
 
-        let entry = directory::insert_file(&mut self.device, &mut self.tree_allocator, file_path)?;
+        let entry = directory::insert_file(
+            &mut self.device,
+            &mut self.tree_allocator,
+            &mut self.file_allocator,
+            file_path,
+        )?;
         let file = File::new(*entry.name(), entry.addr());
         let node = self.data_allocator.allocate_node_data(&mut self.device, file_size)?;
         storage::store_data(&mut self.device, node.data_addrs(), data)?;
@@ -76,7 +83,7 @@ where
         let node: Node = storage::load(&mut self.device, entry.addr())?;
         storage::erase::<_, Node>(&mut self.device, entry.addr())?;
         storage::erase::<_, File>(&mut self.device, entry.addr())?;
-        directory::remove_file(&mut self.device, file_path)?;
+        directory::remove_file(&mut self.device, &mut self.file_allocator, file_path)?;
         directory::prune(&mut self.device, &mut self.tree_allocator, 0)?;
 
         // Release data blocks only after metadata is fully erased.
@@ -87,8 +94,8 @@ where
     pub fn open(&mut self, file_path: &str) -> Result<FileHandle<'_>, Error> {
         paths::validate(file_path)?;
 
-        let entry = directory::get_file(&mut self.device, file_path)?;
-        let node: Node = storage::load(&mut self.device, entry.addr())?;
+        let direntry = directory::get_file(&mut self.device, file_path)?;
+        let node: Node = storage::load(&mut self.device, direntry.addr())?;
         Ok(FileHandle::new(&mut self.device, node))
     }
 

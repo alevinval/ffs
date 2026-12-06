@@ -13,8 +13,8 @@ fn given_delete_when_file_exists_then_deletes() {
         assert_eq!(Ok(0), ctrl.count_files());
     });
 
-    assert_eq!(50, device.reads_count);
-    assert_eq!(46, device.writes_count);
+    assert_eq!(56, device.reads_count);
+    assert_eq!(48, device.writes_count);
 }
 
 #[test]

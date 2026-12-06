@@ -11,8 +11,8 @@ fn given_create_when_empty_file_then_creates() {
         assert_eq!(Ok(1), ctrl.count_files());
     });
 
-    assert_eq!(16, device.reads_count);
-    assert_eq!(24, device.writes_count);
+    assert_eq!(22, device.reads_count);
+    assert_eq!(25, device.writes_count);
 }
 
 #[test]
@@ -23,8 +23,8 @@ fn given_create_file_with_data_then_creates() {
         assert_eq!(Ok(1), ctrl.count_files());
     });
 
-    assert_eq!(22, device.reads_count);
-    assert_eq!(26, device.writes_count);
+    assert_eq!(23, device.reads_count);
+    assert_eq!(27, device.writes_count);
 }
 
 #[test]
@@ -52,8 +52,8 @@ fn given_create_when_thousands_of_files_then_creates() {
         }
     });
 
-    assert_eq!(10287, device.reads_count);
-    assert_eq!(7439, device.writes_count);
+    assert_eq!(11312, device.reads_count);
+    assert_eq!(8464, device.writes_count);
 }
 
 #[test]

@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn test_insert_full_node() {
         let mut sut = TreeNode::new();
-        for i in 0..=TreeNode::LEN {
+        for i in 0..TreeNode::LEN {
             let addr = Addr::from(i as u32);
             let kind = if i % 2 == 0 { DirEntryKind::File } else { DirEntryKind::Dir };
             sut.insert(&format!("entry-{i}"), addr, kind).expect("should insert entry");

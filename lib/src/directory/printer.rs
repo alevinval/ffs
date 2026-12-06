@@ -82,13 +82,23 @@ mod tests {
 
     #[test]
     fn test_print_tree() {
-        let (mut device, mut allocator) = setup_tree();
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
         assert_empty_print(&mut device);
 
-        directory::insert_file(&mut device, &mut allocator, "dir1/dir2/old.txt")
-            .expect("should insert file");
-        directory::insert_file(&mut device, &mut allocator, "dir1/dir2/dir3/file.txt")
-            .expect("shoud insert file");
+        directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir2/old.txt",
+        )
+        .expect("should insert file");
+        directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir2/dir3/file.txt",
+        )
+        .expect("shoud insert file");
         let mut actual = String::new();
         assert_eq!(Ok(()), print_to(&mut device, "", 0, &mut actual));
         let expected = "$/
@@ -103,10 +113,15 @@ mod tests {
 
     #[test]
     fn test_print_tree_relative() {
-        let (mut device, mut allocator) = setup_tree();
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
         assert_empty_print(&mut device);
 
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir2/dir3/file.txt");
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir2/dir3/file.txt",
+        );
         let mut actual = String::new();
         assert_eq!(Ok(()), print_to(&mut device, "dir1/dir2", 0, &mut actual));
         let expected = "../
@@ -118,13 +133,33 @@ mod tests {
 
     #[test]
     fn test_print_tree_relative_and_max_depth() {
-        let (mut device, mut allocator) = setup_tree();
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
         assert_empty_print(&mut device);
 
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir2/dir3/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir3/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir3/dir4/dir5/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/file.txt");
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir2/dir3/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir3/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir3/dir4/dir5/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/file.txt",
+        );
         let mut actual = String::new();
         assert_eq!(Ok(()), print_to(&mut device, "dir1", 2, &mut actual));
         let expected = "../
@@ -140,13 +175,33 @@ mod tests {
 
     #[test]
     fn test_print_file_fails() {
-        let (mut device, mut allocator) = setup_tree();
+        let (mut device, mut tree_allocator, mut file_allocator) = setup_tree();
         assert_empty_print(&mut device);
 
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir2/dir3/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir3/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/dir3/dir4/dir5/file.txt");
-        let _ = directory::insert_file(&mut device, &mut allocator, "dir1/file.txt");
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir2/dir3/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir3/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/dir3/dir4/dir5/file.txt",
+        );
+        let _ = directory::insert_file(
+            &mut device,
+            &mut tree_allocator,
+            &mut file_allocator,
+            "dir1/file.txt",
+        );
 
         let mut out = String::new();
         let result = print_to(&mut device, "dir1/file.txt", 0, &mut out);
